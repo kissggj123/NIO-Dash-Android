@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/services/credential_push_server.dart';
 import '../../core/services/credential_store.dart';
 import '../../core/services/nio_service.dart';
 import '../../core/services/smart_parse.dart';
@@ -268,6 +269,7 @@ class _NioConfigViewState extends State<NioConfigView> {
               style: TextStyle(fontSize: 11, color: paint.textSoft, height: 1.5),
             ),
           ]),
+          _pushServerSection(paint),
           _section(paint, '车辆凭证', [
             _field('Access Token（车级 / 用户级）', _tokenCtl, obscure: true),
             _field('抓包 URL（支持多行多条 RVS 链接）', _apiUrlCtl, maxLines: 3),
@@ -360,6 +362,79 @@ class _NioConfigViewState extends State<NioConfigView> {
           ]),
         ],
       ),
+    );
+  }
+
+  Widget _pushServerSection(NIOThemePaint paint) {
+    final push = CredentialPushServer.shared;
+    return AnimatedBuilder(
+      animation: push,
+      builder: (context, _) {
+        return _section(paint, '局域网凭证直推', [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            activeColor: paint.accent,
+            title: Text('监听 8997 端口接收推送', style: TextStyle(fontSize: 14, color: paint.text)),
+            subtitle: Text(
+              push.statusMessage + (push.receiveCount > 0 ? ' · 累计接收 ${push.receiveCount} 次' : ''),
+              style: TextStyle(fontSize: 11, color: paint.textSoft),
+            ),
+            value: push.isListening,
+            onChanged: (v) => push.setEnabled(v),
+          ),
+          if (push.isListening)
+            FutureBuilder<List<String>>(
+              future: CredentialPushServer.lanAddresses(),
+              builder: (context, snap) {
+                final addrs = snap.data ?? const [];
+                if (addrs.isEmpty) {
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('未检测到局域网地址（当前可能无 Wi-Fi 连接）',
+                        style: TextStyle(fontSize: 11, color: paint.textSoft)),
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final addr in addrs)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: SelectableText(addr,
+                                  style: TextStyle(fontSize: 12, color: paint.text, fontFamily: 'monospace')),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(Icons.copy, size: 15, color: paint.textSoft),
+                              onPressed: () async {
+                                await Clipboard.setData(ClipboardData(text: addr));
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('已复制 $addr',
+                                        style: TextStyle(color: nioPaint.text)),
+                                        backgroundColor: nioPaint.cardBackground),
+                                  );
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          Text(
+            '与 iOS 版直推协议完全兼容：抓包脚本（Shadowrocket / mitmproxy / Reqable 规则）'
+            '把凭证 POST 到上面的地址，本 App 自动识别回填并刷新车况。'
+            '推送时请保持本 App 在前台或最近任务中（安卓后台会挂起端口监听）。',
+            style: TextStyle(fontSize: 11, color: paint.textSoft, height: 1.5),
+          ),
+        ]);
+      },
     );
   }
 

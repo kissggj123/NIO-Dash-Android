@@ -79,6 +79,8 @@ class CredentialStore extends ChangeNotifier {
   Future<void> saveExtra(String key, Object value) => _set(key, value);
 
   int? getInt(String key) => _prefs.getInt(key);
+  bool? getBool(String key) => _prefs.getBool(key);
+  String? getString(String key) => _prefs.getString(key);
 
   Future<void> saveVehicleFields({
     String? token,

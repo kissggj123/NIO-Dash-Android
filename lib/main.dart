@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'core/services/credential_push_server.dart';
 import 'core/services/credential_store.dart';
 import 'core/services/nio_service.dart';
 import 'core/theme/anime_theme_token.dart';
@@ -16,6 +17,8 @@ Future<void> main() async {
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(statusBarColor: Colors.transparent));
   await CredentialStore.shared.load();
   await NioService.shared.warmup();
+  // 局域网凭证直推：按上次开关状态恢复监听 8997
+  await CredentialPushServer.shared.startupFromPrefs();
   runApp(const NioDashApp());
 }
 
