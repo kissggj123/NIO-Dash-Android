@@ -121,6 +121,23 @@ class _NioConfigViewState extends State<NioConfigView> {
 
   Future<void> _applySmartText(String text) async {
     if (text.trim().isEmpty) return;
+    // 智能分类路由：备份整包 / 观星行程 / 车辆凭证互不串道（对齐 iOS 版分类器）
+    final kind = SmartParse.classifySmartText(text);
+    if (kind == NioSmartContentKind.backupBundle) {
+      await _importBackupFromText(text);
+      return;
+    }
+    if (kind == NioSmartContentKind.stargazingJSON) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('识别为观星行程 JSON（iOS 版专属功能），安卓版暂不支持观星看板'),
+            backgroundColor: Color(0xFFE0A055),
+          ),
+        );
+      }
+      return;
+    }
     final result = SmartParse.parse(text);
     final count = await creds.applySmartParse(result);
     // 刷新控制器
@@ -172,16 +189,39 @@ class _NioConfigViewState extends State<NioConfigView> {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
       text = data?.text ?? '';
     } catch (_) {}
-    if (text.trim().isEmpty || !text.contains('backup_version')) {
+    if (text.trim().isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('剪贴板中没有备份 JSON（需包含 backup_version 字段）'),
+        const SnackBar(content: Text('剪贴板为空，请先复制备份 JSON'),
+            backgroundColor: Color(0xFFE05555)),
+      );
+      return;
+    }
+    await _importBackupFromText(text);
+  }
+
+  /// 统一备份导入：智能清洗 + 自动识别路由（兼容 iOS 导出的整包/合集 JSON）
+  Future<void> _importBackupFromText(String rawText) async {
+    final sanitized = SmartParse.sanitizeJsonText(rawText);
+    final kind = SmartParse.classifySmartText(rawText);
+    if (kind == NioSmartContentKind.stargazingJSON) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('识别为观星行程 JSON（iOS 版专属功能），安卓版暂不支持观星看板'),
+            backgroundColor: Color(0xFFE0A055)),
+      );
+      return;
+    }
+    if (kind != NioSmartContentKind.backupBundle) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('不是有效的备份 JSON（需包含 backup_version 与 defaults 字段）'),
             backgroundColor: Color(0xFFE05555)),
       );
       return;
     }
     try {
-      final bundle = jsonDecode(text) as Map<String, dynamic>;
+      final bundle = jsonDecode(sanitized) as Map<String, dynamic>;
       final count = await creds.importBackup(bundle);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

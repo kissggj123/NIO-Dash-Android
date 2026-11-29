@@ -28,7 +28,7 @@ class NioSmartParseResult {
 }
 
 class SmartParse {
-  /// 粘贴内容分类（备份合集 / 观星行程 / 车辆凭证）
+  /// 粘贴内容分类（备份合集 / 观星行程 / 车辆凭证），与 iOS 版 NIOVehicleLib.classifySmartText 对齐
   static NioSmartContentKind classifySmartText(String text) {
     final sanitized = sanitizeJsonText(text);
     try {
@@ -37,10 +37,22 @@ class SmartParse {
         if (obj['backup_version'] != null && obj['defaults'] != null) {
           return NioSmartContentKind.backupBundle;
         }
-        return NioSmartContentKind.vehicleCapture;
+        // 观星特征：单行程 / 年历包裹 / 行程关键字段（对应 iOS 判定）
+        if (obj['event_id'] != null ||
+            obj['events'] != null ||
+            obj['best_viewing_window'] != null ||
+            obj['recommended_locations'] != null ||
+            obj['observation_score'] != null ||
+            obj['radiant'] != null) {
+          return NioSmartContentKind.stargazingJSON;
+        }
+        // 其他 JSON 对象按观星宽容解析（导入会给出明确错误）
+        return NioSmartContentKind.stargazingJSON;
       }
       if (obj is List) {
-        return NioSmartContentKind.vehicleCapture;
+        final hasTrip = obj.any((e) =>
+            e is Map && (e['event_id'] != null || e['best_viewing_window'] != null));
+        return hasTrip ? NioSmartContentKind.stargazingJSON : NioSmartContentKind.vehicleCapture;
       }
     } catch (_) {}
     // 车辆凭证特征：NIO 域名 / Bearer / JWT 头
@@ -55,15 +67,24 @@ class SmartParse {
     return NioSmartContentKind.unknown;
   }
 
-  /// 清理剪贴板常见杂质：反引号包裹 / 代码块围栏 / 伪 token 数组
+  /// 清理常见杂质：BOM / 反引号包裹 / 代码块围栏 / 编辑器前后缀（截取最外层 JSON 块）
   static String sanitizeJsonText(String text) {
-    var t = text.trim();
+    var t = text;
+    for (final bom in ['\uFEFF', '\uFFFE']) {
+      if (t.startsWith(bom)) t = t.substring(1);
+    }
+    t = t.trim();
     if (t.startsWith('```')) {
       t = t.replaceFirst(RegExp(r'^```[a-zA-Z]*\n?'), '').replaceFirst(RegExp(r'```$'), '').trim();
     }
     if (t.startsWith('`') && t.endsWith('`') && t.length >= 2) {
       t = t.substring(1, t.length - 1).trim();
     }
+    if (t.startsWith('{') || t.startsWith('[')) return t;
+    // 编辑器包裹 / 聊天粘贴带前缀文本 → 定位第一个 { 或 [ 与最后一个 } 或 ]
+    final start = t.indexOf(RegExp(r'[{[]'));
+    final end = t.lastIndexOf(RegExp(r'[}\]]'));
+    if (start >= 0 && end > start) return t.substring(start, end + 1);
     return t;
   }
 
@@ -75,6 +96,17 @@ class SmartParse {
 
     var scanText = trimmed;
     final cleaned = sanitizeJsonText(trimmed);
+
+    // 备份整包 / 观星行程防误填：base64 存档与行程字段不是凭证，避免垃圾数据污染 Token 字段
+    final kind = classifySmartText(trimmed);
+    if (kind == NioSmartContentKind.backupBundle) {
+      res.notes.add('识别为智能备份整包 JSON，请到「备份与恢复 → 导入恢复」粘贴导入');
+      return res;
+    }
+    if (kind == NioSmartContentKind.stargazingJSON) {
+      res.notes.add('识别为观星行程 JSON（iOS 版功能），安卓版暂不支持观星看板，已忽略');
+      return res;
+    }
 
     // 0. 直接粘贴 JSON 格式
     if (cleaned.startsWith('{') && cleaned.endsWith('}')) {
